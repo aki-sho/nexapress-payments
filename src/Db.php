@@ -69,6 +69,21 @@ final class Db
             }
             self::createTables();
         }
+        $orders = self::t('orders');
+        try {
+            self::run("SELECT provider FROM {$orders} LIMIT 0");
+        } catch (PDOException $error) {
+            if ($error->getCode() !== '42S22') {
+                throw $error;
+            }
+            try {
+                self::run("ALTER TABLE {$orders} ADD COLUMN provider VARCHAR(12) CHARACTER SET ascii NOT NULL DEFAULT 'stripe'");
+            } catch (PDOException $concurrent) {
+                if ((int)($concurrent->errorInfo[1] ?? 0) !== 1060) {
+                    throw $concurrent;
+                }
+            }
+        }
         self::$ready = true;
     }
 
@@ -90,6 +105,7 @@ final class Db
             'customers' => "member_id BIGINT UNSIGNED NOT NULL, mode {$mode}, provider_id {$stripeId} NOT NULL,
                 PRIMARY KEY (member_id, mode), UNIQUE KEY (mode, provider_id)",
             'orders' => "id {$id}, ref CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE, mode {$mode}, member_id BIGINT UNSIGNED NOT NULL,
+                provider VARCHAR(12) CHARACTER SET ascii NOT NULL DEFAULT 'stripe',
                 product_id BIGINT UNSIGNED NOT NULL, kind VARCHAR(12) NOT NULL, title VARCHAR(120) NOT NULL, units INT UNSIGNED NOT NULL,
                 days INT UNSIGNED NOT NULL, gross INT UNSIGNED NOT NULL, total INT UNSIGNED NOT NULL, coupon_id BIGINT UNSIGNED NULL,
                 coupon_discount INT UNSIGNED NOT NULL DEFAULT 0, points INT UNSIGNED NOT NULL DEFAULT 0, reward INT UNSIGNED NOT NULL DEFAULT 0,

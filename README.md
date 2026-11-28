@@ -1,6 +1,11 @@
 # NexaPress 収益・決済管理
 
-Stripe Checkout を使って、NexaPress の一般会員向けに月額プラン、単品、従量課金、回数券、期間パスを提供できます。日本円のカード決済に対応します。
+NexaPress の一般会員向けに月額プラン、単品、従量課金、回数券、期間パスを提供できます。日本円の決済サービスは、管理画面で接続したものが購入画面に表示されます。
+
+| 販売方式 | Stripe | PayPay | PayPal |
+| --- | --- | --- | --- |
+| 単品・従量課金の請求・回数券・期間パス | 対応 | 対応 | 対応 |
+| 月額会員の自動更新 | 対応 | — | 対応 |
 
 ## インストール
 
@@ -34,13 +39,31 @@ Stripe でサイトのURLに `/payments/webhook` を付けたURLを登録し、A
 
 Stripe カスタマーポータルで、支払い方法の変更と期間末の契約解除を有効にします。月額プランの価格改定は新規申込に適用されます。今の契約を維持する場合は既存の Stripe 価格が使われます。
 
+## PayPay・PayPal への接続
+
+1. 「収益・決済管理 → 設定」で「決済後に戻るサイトのURL」を保存します。Webhookを受け取る公開サイトのURLには HTTPS を使います。
+2. 同じ画面の「PayPay の接続」または「PayPal の接続」を開き、各社のダッシュボードで認証情報を確認します。表示されたWebhook URLを同じ環境・アプリに登録します。PayPal の通知イベント一覧も同じ欄に表示されます。
+3. Webサーバーで PHP に渡す環境変数を設定します。テスト用はサンドボックスの認証情報を、公開用は本番の認証情報を使用します。
+4. ページを再読み込みし「設定済み」を確認します。「商品・プラン」で作ったテスト商品を公開し、会員でログインして、商品ページの「決済方法」から選びます。
+
+| 項目 | テスト（モード `test`） | 本番（モード `live`） |
+| --- | --- | --- |
+| PayPay APIキー | `NEXAPRESS_PAYMENTS_TEST_PAYPAY_API_KEY` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAY_API_KEY` |
+| PayPay APIシークレット | `NEXAPRESS_PAYMENTS_TEST_PAYPAY_API_SECRET` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAY_API_SECRET` |
+| PayPay 加盟店ID | `NEXAPRESS_PAYMENTS_TEST_PAYPAY_MERCHANT_ID` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAY_MERCHANT_ID` |
+| PayPal Client ID | `NEXAPRESS_PAYMENTS_TEST_PAYPAL_CLIENT_ID` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAL_CLIENT_ID` |
+| PayPal Secret | `NEXAPRESS_PAYMENTS_TEST_PAYPAL_CLIENT_SECRET` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAL_CLIENT_SECRET` |
+| PayPal Webhook ID | `NEXAPRESS_PAYMENTS_TEST_PAYPAL_WEBHOOK_ID` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAL_WEBHOOK_ID` |
+
+PayPay は加盟店のWeb決済用APIを使用します。サンドボックスでは開発者ダッシュボードのテストユーザーを使用します。PayPal のサンドボックスでは REST アプリと購入用の Personal テストアカウントを使用します。[PayPay Web決済](https://developer.paypay.ne.jp/products/docs/webpayment) · [PayPal サンドボックス](https://developer.paypal.com/tools/sandbox/)
+
 テストと本番では注文、顧客、閲覧権、クーポンの使用回数、ポイント残高がそれぞれ記録されます。商品一覧、購入条件、クーポンの定義と設定はサイト内で共通です。本番に切り替えるときは本番用の2種類のキーとHTTPSのURLを設定します。
 
 ## 管理と会員の操作
 
 | 販売方式 | 管理者と会員の操作 |
 | --- | --- |
-| 月額会員 | Stripe が毎月更新します。各回の決済確定で次の期間の閲覧権が有効になり、解約は会員のカスタマーポータルで行えます。 |
+| 月額会員 | Stripe または PayPal が毎月更新します。各回の決済確定で閲覧権が有効になります。会員は「購入・契約」から使った決済サービスの契約管理画面を開けます。 |
 | 単品 | 1回の支払いで購入します。対象の投稿・固定ページ・掲示板を継続して閲覧できます。 |
 | 従量課金 | 管理者が利用日・単価に対する数量を記録し、月末を過ぎてから締めます。会員が確定した明細を「購入・契約」で支払います。 |
 | 回数券 | 回数・有効日数を指定します。管理者が受付番号で消化し、会員は残回数と期限を確認できます。 |
@@ -50,7 +73,7 @@ Stripe カスタマーポータルで、支払い方法の変更と期間末の�
 
 定額・割合クーポンに有効期限、対象商品、初回購入限定、会員ごと・全体の上限を設定できます。決済額に応じた購入特典と管理者によるキャンペーン特典は、支払いで1ポイントを1円として使えます。設定によってクーポンと併用できます。月額契約でのクーポンとポイント利用は初回に適用します。日本円で0円になった買い切り商品はサイト内で確定します。有償の決済は50円以上です。
 
-管理者は「決済・返金」で支払い履歴を確認し、全額・一部返金を依頼できます。全額返金が確定すると該当注文の閲覧権を終了し、使用ポイントを元の有効期限で戻します。返金分の購入特典は残高から調整します。月額契約の次回更新はカスタマーポータルまたは Stripe で管理します。
+管理者は「決済・返金」で決済方法と支払い履歴を確認し、全額・一部返金を依頼できます。PayPay の返金結果と、PayPal の通知待ちの状態は、各注文の「決済・返金を同期」で確認できます。全額返金が確定すると該当注文の閲覧権を終了し、使用ポイントを元の有効期限で戻します。返金分の購入特典は残高から調整します。
 
 「売上・入金」では月ごとの決済額、返金額、決済手数料、Stripe 入金予定・状態、販売方式ごとの合計を確認でき、支払い明細をCSVで出力できます。決済手数料が取得待ちの場合や既存の入金を取り込む場合は「Stripe と同期」を使います。
 

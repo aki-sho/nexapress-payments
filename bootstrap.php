@@ -10,13 +10,16 @@ if (!defined('BASE_PATH') || !isset($router) || !$router instanceof Router || !I
     return;
 }
 
-foreach (['Db', 'Catalog', 'Stripe', 'Ledger', 'Payments', 'Billing', 'Report', 'Controller'] as $file) {
+foreach (['Db', 'Catalog', 'Stripe', 'Gateways', 'Ledger', 'PaypalSubscriptions', 'WalletPayments',
+    'Payments', 'Billing', 'Report', 'Controller'] as $file) {
     require_once __DIR__ . '/src/' . $file . '.php';
 }
 
 $router->get('/payments/plans', Controller::class . '@plans');
 $router->get('/payments/account', Controller::class . '@account');
-foreach (['checkout', 'cancel', 'portal', 'webhook'] as $path) {
+$router->get('/payments/return/{provider}', Controller::class . '@returnFromPayment');
+$router->post('/payments/webhook/{provider}', Controller::class . '@providerWebhook');
+foreach (['checkout', 'cancel', 'confirm', 'portal', 'webhook'] as $path) {
     $router->post('/payments/' . $path, Controller::class . '@' . $path);
 }
 $router->post('/' . Controller::ADMIN . '/manage/{action}', Controller::class . '@manage');

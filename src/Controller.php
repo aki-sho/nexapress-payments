@@ -74,7 +74,8 @@ final class Controller
             return $data;
         }
         Db::prepare();
-        $data['configured'] = Stripe::configured();
+        $data['providers'] = Gateways::options('single');
+        $data['configured'] = isset($data['providers']['stripe']);
         switch ($tab) {
             case 'sales':
                 $month = self::reportMonth();
@@ -105,7 +106,9 @@ final class Controller
     public function plans(): void
     {
         $member = $this->enter(false, 'payments/plans');
-        self::render('plans', '商品・プラン', $member, ['products' => Catalog::products(true), 'config' => Stripe::configured()]);
+        self::render('plans', '商品・プラン', $member, [
+            'products' => Catalog::products(true), 'providers' => self::publicProviders(),
+        ]);
     }
 
     public function account(): void
@@ -113,7 +116,7 @@ final class Controller
         $member = $this->enter(true, 'payments/account');
         $id = (int)$member['id'];
         self::render('account', '購入・契約', $member, ['orders' => Report::orders($id, self::pageNumber()),
-            'returned' => self::field('status', $_GET) === 'return', 'config' => Stripe::configured()] + Report::member($id));
+            'returned' => self::field('status', $_GET) === 'return', 'providers' => self::publicProviders()] + Report::member($id));
     }
 
     public function checkout(): void
@@ -125,7 +128,7 @@ final class Controller
                 throw new DomainException('クーポンコードを確認してください。');
             }
             $checkout = Payments::start($member, self::id($_POST['product'] ?? null), $bill, $code,
-                self::number('points', 0, Catalog::MAX_CHARGE, 0));
+                self::number('points', 0, Catalog::MAX_CHARGE, 0), self::field('provider') ?: 'stripe');
             if ($checkout !== null) {
                 return $checkout;
             }
@@ -146,6 +149,106 @@ final class Controller
     public function portal(): void
     {
         $this->memberAction('payments/account', static fn(array $member): string => Payments::portal((int)$member['id']));
+    }
+
+    public function confirm(): void
+    {
+        $this->memberAction('payments/account', static function (array $member): string {
+            $order = Ledger::order(self::id($_POST['order'] ?? null));
+            if (!$order || (int)$order['member_id'] !== (int)$member['id'] || $order['provider'] === 'stripe') {
+                throw new DomainException('確認する支払いを選んでください。');
+            }
+            self::paymentNotice(WalletPayments::confirm($order));
+            return self::url('payments/account');
+        });
+    }
+
+    public function returnFromPayment(string $provider): void
+    {
+        $member = $this->enter(false, 'payments/account');
+        $ref = self::field('ref', $_GET);
+        $token = self::field('token', $_GET);
+        $subscription = self::field('subscription_id', $_GET);
+        if (!isset(Gateways::VARIABLES[$provider]) || !preg_match('/\A[a-f0-9]{32}\z/', $ref)) {
+            self::redirect(self::url('payments/account'));
+        }
+        if (!$member) {
+            $return = self::url('payments/return/' . $provider, array_filter([
+                'ref' => $ref, 'token' => Gateways::id($token), 'subscription_id' => Gateways::id($subscription),
+            ]));
+            Accounts::redirect(self::url('members/login', ['return' => $return]));
+        }
+        try {
+            $order = Ledger::byRef($ref);
+            if (!$order || $order['provider'] !== $provider || (int)$order['member_id'] !== (int)$member['id']) {
+                throw new DomainException('支払いを確認できませんでした。');
+            }
+            $expectedId = $order['kind'] === 'monthly' ? $subscription : $token;
+            if ($provider === 'paypal' && $order['kind'] !== 'monthly' && Gateways::id($expectedId) === '') {
+                throw new DomainException('PayPal の申込番号を確認できませんでした。');
+            }
+            self::paymentNotice(WalletPayments::confirm($order, $provider === 'paypal' && $expectedId !== '' ? $expectedId : null));
+        } catch (DomainException $error) {
+            self::notice($error->getMessage(), true);
+        } catch (Throwable $error) {
+            error_log('[NexaPress Payments] Payment return failed (' . get_class($error) . ').');
+            self::notice('決済を確認中です。購入・契約画面で支払い状況をご確認ください。', true);
+        }
+        self::redirect(self::url('payments/account'));
+    }
+
+    public function providerWebhook(string $provider): void
+    {
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        if (!isset(Gateways::VARIABLES[$provider])) {
+            http_response_code(404);
+            return;
+        }
+        try {
+            $body = file_get_contents('php://input', false, null, 0, 1048577);
+            if (!is_string($body) || strlen($body) > 1048576) {
+                throw new DomainException('Invalid notification body.');
+            }
+            $event = json_decode($body, true, 128, JSON_THROW_ON_ERROR);
+            if (!is_array($event) || !str_starts_with(ltrim($body), '{')) {
+                throw new DomainException('Invalid notification body.');
+            }
+            Db::prepare();
+            if (!self::ready() || !Gateways::configured($provider)) {
+                http_response_code(503);
+                return;
+            }
+            if ($provider === 'paypal') {
+                Gateways::verifyPaypal($body, $_SERVER);
+                WalletPayments::notifyPaypal($event);
+            } else {
+                WalletPayments::notifyPaypay($event);
+            }
+            echo 'OK';
+        } catch (DomainException | JsonException $error) {
+            http_response_code(400);
+        } catch (Throwable $error) {
+            error_log('[NexaPress Payments] ' . Gateways::LABELS[$provider] . ' notification failed (' . get_class($error) . ').');
+            http_response_code(503);
+        }
+    }
+
+    private static function paymentNotice(string $status): void
+    {
+        self::notice(match ($status) {
+            'paid' => '支払いが完了しました。',
+            'refunded' => '返金が完了しています。',
+            'canceled', 'failed' => '支払いは確定しませんでした。購入履歴をご確認ください。',
+            default => '決済を確認中です。購入・契約画面で支払い状況を再確認できます。',
+        }, in_array($status, ['canceled', 'failed'], true));
+    }
+
+    private static function publicProviders(): array
+    {
+        $options = Gateways::options('single');
+        return ['single' => $options, 'monthly' => array_filter($options,
+            static fn(string $provider): bool => Gateways::supports($provider, 'monthly'), ARRAY_FILTER_USE_KEY)];
     }
 
     public function webhook(): void
@@ -182,7 +285,7 @@ final class Controller
             'bind', 'unbind' => 'access',
             'coupon', 'campaign' => 'discounts',
             'usage', 'void-usage', 'close', 'ticket' => 'billing',
-            'refund' => 'orders',
+            'refund', 'sync-order' => 'orders',
             'settings' => 'settings',
             default => 'sales',
         };
@@ -197,6 +300,7 @@ final class Controller
                 'bind', 'unbind' => $this->bind($action === 'unbind'),
                 'usage', 'void-usage', 'close', 'ticket' => $this->billing($action),
                 'refund' => $this->refund(),
+                'sync-order' => $this->syncOrder(),
                 'campaign' => $this->campaign(),
                 'settings' => $this->settings(),
                 'reconcile' => $this->reconcile(),
@@ -227,11 +331,12 @@ final class Controller
         header('Cache-Control: private, no-store');
         $output = fopen('php://output', 'wb');
         fwrite($output, "\xEF\xBB\xBF");
-        fputcsv($output, ['購入番号','会員番号','商品','販売方式','支払日時','明細金額','クーポン割引','使用ポイント','支払額','累計返金額','決済手数料'], ',', '"', '');
+        fputcsv($output, ['購入番号','会員番号','商品','販売方式','支払日時','明細金額','クーポン割引','使用ポイント','支払額','累計返金額','決済手数料','決済方法'], ',', '"', '');
         foreach (Report::ordersForMonth($month) as $row) {
             $title = $row['title'];
             $row['title'] = preg_match('/\A[\s\x{FEFF}]*[=+\-@＝＋－＠]/u', $title) ? "'" . $title : $title;
             $row['kind'] = Catalog::KINDS[$row['kind']] ?? $row['kind'];
+            $row['provider'] = Gateways::LABELS[$row['provider']];
             $row['paid_at'] = self::date($row['paid_at'], 'Y-m-d H:i:s');
             fputcsv($output, array_values($row), ',', '"', '');
         }
@@ -310,6 +415,16 @@ final class Controller
     {
         Payments::refund(self::id($_POST['order'] ?? null), self::number('amount', 1, Catalog::MAX_CHARGE), self::requestKey());
         return '返金の依頼を送信しました。最新の状況は返金履歴で確認できます。';
+    }
+
+    private function syncOrder(): string
+    {
+        $order = Ledger::order(self::id($_POST['order'] ?? null));
+        if (!$order || !isset(Gateways::VARIABLES[$order['provider']]) || !Gateways::configured($order['provider'])) {
+            throw new DomainException('確認する支払いを選んでください。');
+        }
+        WalletPayments::syncOrder($order);
+        return '決済・返金の状況を同期しました。';
     }
 
     private function campaign(): string

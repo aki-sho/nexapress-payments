@@ -34,10 +34,10 @@ final class Ledger
         return Db::one('SELECT * FROM ' . Db::t('orders') . ' WHERE ref = ? AND mode = ?', [$ref, Stripe::mode()]);
     }
 
-    public static function reserve(array $member, int $productId, int $billId, string $code, int $points): array
+    public static function reserve(array $member, int $productId, int $billId, string $code, int $points, string $provider = 'stripe'): array
     {
         $settings = Db::settings();
-        return Db::transaction(static function () use ($member, $productId, $billId, $code, $points, $settings): array {
+        return Db::transaction(static function () use ($member, $productId, $billId, $code, $points, $provider, $settings): array {
             $memberId = (int)$member['id'];
             $account = self::lockMember($memberId, true);
             if ((int)$account['session_version'] !== (int)$member['session_version']) {
@@ -52,7 +52,7 @@ final class Ledger
             }
             if ($bill) {
                 if ($bill['status'] === 'pending') {
-                    return $bill;
+                    return self::resume($bill, $provider);
                 }
                 $productId = (int)$bill['product_id'];
             } else {
@@ -60,7 +60,7 @@ final class Ledger
                     AND billing_period IS NULL AND status = 'pending' ORDER BY id DESC LIMIT 1 FOR UPDATE",
                     [$mode, $memberId, $productId]);
                 if ($pending) {
-                    return $pending;
+                    return self::resume($pending, $provider);
                 }
             }
             $product = Db::one('SELECT * FROM ' . Db::t('products') . ' WHERE id = ? FOR UPDATE', [$productId]);
@@ -68,6 +68,9 @@ final class Ledger
                 throw new DomainException('現在申し込める商品を選んでください。');
             }
             $kind = $bill['kind'] ?? $product['kind'];
+            if (!Gateways::supports($provider, $kind)) {
+                throw new DomainException('この商品で利用できる決済方法を選んでください。');
+            }
             if ($kind === 'monthly') {
                 $subscription = Db::one('SELECT provider_id FROM ' . Db::t('subscriptions') . "
                     WHERE mode = ? AND member_id = ? AND product_id = ?
@@ -103,12 +106,12 @@ final class Ledger
             if ($bill) {
                 $id = (int)$bill['id'];
                 Db::run("UPDATE {$orders} SET gross=?, total=?, coupon_id=?, coupon_discount=?, points=?, reward=?,
-                    reward_days=?, started_at=?, expires_at=?, status='pending' WHERE id=?", [...$values, $id]);
+                    reward_days=?, started_at=?, expires_at=?, provider=?, status='pending' WHERE id=?", [...$values, $provider, $id]);
             } else {
                 Db::run("INSERT INTO {$orders} (ref,mode,member_id,product_id,kind,title,units,days,gross,total,
-                    coupon_id,coupon_discount,points,reward,reward_days,started_at,expires_at,status)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
-                    [$ref, $mode, $memberId, $productId, $kind, $product['title'], $product['units'], $product['days'], ...$values]);
+                    coupon_id,coupon_discount,points,reward,reward_days,started_at,expires_at,provider,status)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
+                    [$ref, $mode, $memberId, $productId, $kind, $product['title'], $product['units'], $product['days'], ...$values, $provider]);
                 $id = Db::id();
             }
             if ($points > 0) {
@@ -116,6 +119,14 @@ final class Ledger
             }
             return self::order($id);
         });
+    }
+
+    private static function resume(array $order, string $provider): array
+    {
+        if ($order['provider'] !== $provider) {
+            throw new DomainException('購入履歴から前回の申込を確認してください。決済方法の変更は前回の申込を取り消してから行えます。');
+        }
+        return $order;
     }
 
     private static function discount(string $code, int $product, int $member, int $gross): array
@@ -271,40 +282,48 @@ final class Ledger
     public static function applyRefund(array $object): void
     {
         $intent = Stripe::id($object['payment_intent'] ?? null, 'pi_');
-        $provider = Stripe::id($object['id'] ?? null, 're_');
+        $refundId = Stripe::id($object['id'] ?? null, 're_');
+        self::recordRefund('stripe', $intent, $refundId, $object['currency'] ?? null, $object['amount'] ?? null,
+            $object['status'] ?? 'pending', $object['metadata']['nxp_refund'] ?? null, (int)($object['created'] ?? time()));
+    }
+
+    public static function recordRefund(string $provider, string $intent, string $refundId, mixed $currency,
+        mixed $amount, string $status, mixed $request, int $created): void
+    {
         $orders = Db::t('orders');
-        $sample = $intent !== '' ? Db::one("SELECT id,member_id FROM {$orders} WHERE mode=? AND intent=?", [Stripe::mode(), $intent]) : null;
+        $sample = $intent !== '' ? Db::one("SELECT id,member_id FROM {$orders} WHERE mode=? AND provider=? AND intent=?",
+            [Stripe::mode(), $provider, $intent]) : null;
         if (!$sample) {
-            if (!empty($object['metadata']['nxp_refund'])) {
+            if ($request) {
                 throw new RuntimeException('Refund arrived before the payment record.');
             }
             return;
         }
-        if ($provider === '' || ($object['currency'] ?? '') !== 'jpy' || !is_int($object['amount'] ?? null) || $object['amount'] < 1) {
+        if ($refundId === '' || $currency !== 'jpy' || !is_int($amount) || $amount < 1) {
             throw new RuntimeException('The refund could not be matched to the payment.');
         }
         self::lockMember((int)$sample['member_id']);
         $order = self::order((int)$sample['id'], true);
         $refunds = Db::t('refunds');
-        $request = $object['metadata']['nxp_refund'] ?? '';
         $request = is_string($request) && preg_match('/\A[a-f0-9]{32}\z/', $request) ? $request : null;
-        $status = $object['status'] ?? 'pending';
         if (!in_array($status, ['pending','requires_action','succeeded','failed','canceled'], true)) {
             throw new RuntimeException('The refund status is unknown.');
         }
         $existing = Db::one("SELECT * FROM {$refunds} WHERE mode=? AND (provider_id=? OR request_key=?) FOR UPDATE",
-            [Stripe::mode(), $provider, $request]);
+            [Stripe::mode(), $refundId, $request]);
         if ($existing) {
-            if ((int)$existing['order_id'] !== (int)$order['id'] || (int)$existing['amount'] !== $object['amount']) {
+            if ((int)$existing['order_id'] !== (int)$order['id'] || (int)$existing['amount'] !== $amount ||
+                ($existing['provider_id'] !== null && $existing['provider_id'] !== $refundId)) {
                 throw new RuntimeException('The refund did not match its original request.');
             }
-            if (in_array($existing['status'], ['succeeded','failed','canceled'], true) && $status === 'pending') {
+            if (($existing['status'] === 'succeeded' && $status !== 'succeeded') ||
+                (in_array($existing['status'], ['failed','canceled'], true) && in_array($status, ['pending','requires_action'], true))) {
                 return;
             }
-            Db::run("UPDATE {$refunds} SET provider_id=?, status=? WHERE id=?", [$provider, $status, $existing['id']]);
+            Db::run("UPDATE {$refunds} SET provider_id=?, status=? WHERE id=?", [$refundId, $status, $existing['id']]);
         } else {
             Db::run("INSERT INTO {$refunds} (mode,provider_id,request_key,order_id,amount,status,created_at)
-                VALUES (?,?,?,?,?,?,?)", [Stripe::mode(), $provider, $request, $order['id'], $object['amount'], $status, (int)($object['created'] ?? time())]);
+                VALUES (?,?,?,?,?,?,?)", [Stripe::mode(), $refundId, $request, $order['id'], $amount, $status, $created]);
         }
         $confirmed = (int)Db::run("SELECT COALESCE(SUM(amount),0) FROM {$refunds} WHERE order_id=? AND status='succeeded'",
             [$order['id']])->fetchColumn();

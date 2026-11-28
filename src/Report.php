@@ -30,7 +30,7 @@ final class Report
     public static function ordersForMonth(string $period): array
     {
         [$start, $end] = Catalog::month($period);
-        return Db::run('SELECT id,member_id,title,kind,paid_at,gross,coupon_discount,points,paid,refunded,fee FROM ' . Db::t('orders') .
+        return Db::run('SELECT id,member_id,title,kind,paid_at,gross,coupon_discount,points,paid,refunded,fee,provider FROM ' . Db::t('orders') .
             ' WHERE mode=? AND paid_at>=? AND paid_at<? ORDER BY paid_at,id', [Stripe::mode(), $start, $end])->fetchAll();
     }
 
@@ -62,7 +62,8 @@ final class Report
         return [
             'bills' => Db::run("SELECT * FROM {$orders} WHERE mode=? AND member_id=? AND status IN ('pending','due')
                 AND (kind<>'monthly' OR subscription IS NULL) ORDER BY id DESC", [$mode, $member])->fetchAll(),
-            'subscriptions' => Db::run('SELECT s.*,p.title FROM ' . Db::t('subscriptions') . " s JOIN {$products} p ON p.id=s.product_id
+            'subscriptions' => Db::run('SELECT s.*,p.title,o.provider FROM ' . Db::t('subscriptions') . " s JOIN {$products} p ON p.id=s.product_id
+                JOIN {$orders} o ON o.id=s.initial_order
                 WHERE s.mode=? AND s.member_id=? ORDER BY initial_order DESC", [$mode, $member])->fetchAll(),
             'grants' => Db::run('SELECT g.*,o.title,o.kind FROM ' . Db::t('grants') . " g JOIN {$orders} o ON o.id=g.order_id
                 WHERE g.mode=? AND g.member_id=? AND g.revoked=0 AND (g.expires_at IS NULL OR g.expires_at>?)
@@ -97,7 +98,7 @@ final class Report
     {
         $orders = Db::t('orders');
         $condition = $member > 0 ? ' AND o.member_id=?' : '';
-        return Db::run('SELECT r.*,o.title FROM ' . Db::t('refunds') . " r JOIN {$orders} o ON o.id=r.order_id
+        return Db::run('SELECT r.*,o.title,o.provider FROM ' . Db::t('refunds') . " r JOIN {$orders} o ON o.id=r.order_id
             WHERE r.mode=?{$condition} ORDER BY r.id DESC LIMIT 50", $member > 0 ? [Stripe::mode(), $member] : [Stripe::mode()])->fetchAll();
     }
 }

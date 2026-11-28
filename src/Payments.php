@@ -32,12 +32,15 @@ final class Payments
         return self::customer($member);
     }
 
-    public static function start(array $member, int $product, int $bill, string $coupon, int $points): ?string
+    public static function start(array $member, int $product, int $bill, string $coupon, int $points, string $provider = 'stripe'): ?string
     {
-        if (!Stripe::configured()) {
-            throw new DomainException('決済を開始するには、サイト管理者による Stripe の接続設定が必要です。');
+        if (!Gateways::configured($provider)) {
+            throw new DomainException('この決済方法を利用するにはサイト管理者の接続設定が必要です。');
         }
-        $order = Ledger::reserve($member, $product, $bill, $coupon, $points);
+        $order = Ledger::reserve($member, $product, $bill, $coupon, $points, $provider);
+        if ($provider !== 'stripe') {
+            return WalletPayments::start($order);
+        }
         if ((int)$order['total'] === 0 && $order['kind'] !== 'monthly') {
             Db::transaction(static function () use ($order): void {
                 Ledger::lockMember((int)$order['member_id']);
@@ -117,7 +120,14 @@ final class Payments
     public static function abort(int $member, int $id): void
     {
         $order = Ledger::order($id);
-        if (!$order || (int)$order['member_id'] !== $member || $order['status'] !== 'pending' || !$order['checkout']) {
+        if (!$order || (int)$order['member_id'] !== $member || $order['status'] !== 'pending') {
+            throw new DomainException('決済中の申込を選択してください。');
+        }
+        if ($order['provider'] !== 'stripe') {
+            WalletPayments::abort($order);
+            return;
+        }
+        if (!$order['checkout']) {
             throw new DomainException('決済中の申込を選択してください。');
         }
         $session = Stripe::request('GET', 'checkout/sessions/' . $order['checkout']);
@@ -248,7 +258,7 @@ final class Payments
     private static function linkedOrder(mixed $ref): ?array
     {
         $sample = is_string($ref) ? Ledger::byRef($ref) : null;
-        if (!$sample) {
+        if (!$sample || $sample['provider'] !== 'stripe') {
             return null;
         }
         Ledger::lockMember((int)$sample['member_id']);
@@ -424,7 +434,7 @@ final class Payments
             }
         }
         $orders = Db::t('orders');
-        foreach (Db::run("SELECT id,intent FROM {$orders} WHERE mode=? AND paid>0 AND intent IS NOT NULL AND fee IS NULL ORDER BY id DESC LIMIT 30",
+        foreach (Db::run("SELECT id,intent FROM {$orders} WHERE mode=? AND provider='stripe' AND paid>0 AND intent IS NOT NULL AND fee IS NULL ORDER BY id DESC LIMIT 30",
             [Stripe::mode()])->fetchAll() as $order) {
             $id = Stripe::id($order['intent'], 'pi_');
             $fee = $id === '' ? null : self::fee($id);
@@ -439,22 +449,24 @@ final class Payments
         if ($amount < 1 || !preg_match('/\A[a-f0-9]{32}\z/', $key)) {
             throw new DomainException('返金額と対象を確認してください。');
         }
-        if (!Stripe::configured()) {
-            throw new DomainException('収益・決済管理の Stripe 接続設定を確認してください。');
-        }
         $refunds = Db::t('refunds');
         $order = Db::transaction(static function () use ($id, $amount, $key, $refunds): array {
             $order = Ledger::order($id, true);
-            if (!$order || !Stripe::id($order['intent'], 'pi_')) {
+            if (!$order || ($order['provider'] === 'stripe' ? Stripe::id($order['intent'], 'pi_')
+                : WalletPayments::raw($order['intent'], $order['provider'])) === '') {
                 throw new DomainException('返金する支払いを選んでください。');
+            }
+            if (!Gateways::configured($order['provider'])) {
+                throw new DomainException('対象の決済サービスの接続設定を確認してください。');
             }
             $request = Db::one("SELECT * FROM {$refunds} WHERE mode=? AND request_key=? FOR UPDATE", [Stripe::mode(), $key]);
             if ($request) {
                 if ((int)$request['order_id'] !== $id || (int)$request['amount'] !== $amount) {
                     throw new DomainException('同じ返金依頼に異なる金額が指定されています。');
                 }
-                if ($request['status'] === 'requested' && (int)$request['created_at'] < time() - 23 * 3600) {
-                    throw new DomainException('この返金依頼は Stripe ダッシュボードで状況を確認してください。');
+                $retryHours = $order['provider'] === 'stripe' ? 23 : 5;
+                if ($request['status'] === 'requested' && (int)$request['created_at'] < time() - $retryHours * 3600) {
+                    throw new DomainException('この返金依頼は対象の決済サービスの管理画面で状況を確認してください。');
                 }
                 return $order + ['refund_already_sent' => $request['status'] !== 'requested'];
             }
@@ -468,6 +480,18 @@ final class Payments
             return $order;
         });
         if (!empty($order['refund_already_sent'])) {
+            return;
+        }
+        if ($order['provider'] !== 'stripe') {
+            try {
+                WalletPayments::sendRefund($order, $amount, $key);
+            } catch (GatewayError $error) {
+                if (in_array($error->reason, ['AMOUNT_LIMIT_EXCEEDED', 'REFUND_AMOUNT_EXCEEDED'], true)) {
+                    Db::run("UPDATE {$refunds} SET status='failed' WHERE mode=? AND request_key=? AND status='requested'",
+                        [Stripe::mode(), $key]);
+                }
+                throw $error;
+            }
             return;
         }
         try {

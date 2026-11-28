@@ -1,13 +1,13 @@
 {
   "id": "nexapress-payments",
   "name": "NexaPress 収益・決済管理",
-  "description": "会員アカウントと連携して、月額会員、単品、従量課金、回数券、期間パスと売上を管理します。",
-  "version": "1.0.1",
+  "description": "Stripe・PayPay・PayPalを使った会員向けの決済、購入者限定公開、売上管理を提供します。",
+  "version": "1.1.0",
   "author": "aki-sho",
   "requires": {"nexapress": "2.4.3", "php": "8.0"},
   "bootstrap": "bootstrap.php",
   "thumbnail": "assets/thumbnail.webp",
   "admin": {"menu_label": "収益・決済管理", "dashboard": "views/admin.php"},
   "icon_url": "https://raw.githubusercontent.com/aki-sho/nexapress-payments/main/assets/thumbnail.webp",
-  "download_url": "https://github.com/aki-sho/nexapress-payments/releases/download/v1.0.1/nexapress-payments-1.0.1.zip"
+  "download_url": "https://github.com/aki-sho/nexapress-payments/releases/download/v1.1.0/nexapress-payments-1.1.0.zip"
 }

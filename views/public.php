@@ -3,6 +3,7 @@
 use app\Core\Csrf;
 use NexaPressPayments\Catalog;
 use NexaPressPayments\Controller;
+use NexaPressPayments\Gateways;
 
 $token = Csrf::token();
 $csrf = '<input type="hidden" name="_csrf_token" value="' . e($token) . '">';
@@ -28,9 +29,10 @@ $status = [Controller::class, 'status'];
 
     <?php if ($screen === 'plans'): ?>
         <?php if (!$data['products']): ?><p>現在申し込める商品はありません。</p><?php endif; ?>
-        <?php if (!$data['config'] && $data['products']): ?><p class="nxp-notice">決済の受付準備中です。</p><?php endif; ?>
+        <?php if (!$data['providers']['single'] && $data['products']): ?><p class="nxp-notice">決済の受付準備中です。</p><?php endif; ?>
         <div class="nxp-grid">
             <?php foreach ($data['products'] as $item): ?>
+                <?php $options = $data['providers'][$item['kind'] === 'monthly' ? 'monthly' : 'single']; ?>
                 <article class="nxp-panel nxp-plan">
                     <p class="nxp-meta"><?= e(Catalog::KINDS[$item['kind']]) ?></p>
                     <h2><?= e($item['title']) ?></h2>
@@ -51,7 +53,7 @@ $status = [Controller::class, 'status'];
                     <?php elseif ($item['kind'] === 'usage'): ?>
                         <p class="nxp-meta">月ごとの利用明細を発行します。発行後に「購入・契約」から支払えます。</p>
                     <?php endif; ?>
-                    <?php if ($data['config'] && $item['kind'] !== 'usage'): ?>
+                    <?php if ($options && $item['kind'] !== 'usage'): ?>
                         <?php if ($member): ?>
                             <form method="post" action="<?= $endpoint('checkout') ?>" class="nxp-form">
                                 <?= $csrf ?><input type="hidden" name="product" value="<?= (int)$item['id'] ?>">
@@ -62,18 +64,25 @@ $status = [Controller::class, 'status'];
                                         <label>使用ポイント（1 pt = 1円）<input type="number" name="points" min="0" max="<?= (int)$item['price'] ?>"></label>
                                     <?php endif; ?>
                                 </details>
+                                <label>決済方法<select name="provider">
+                                    <?php foreach ($options as $key => $label): ?>
+                                        <option value="<?= e($key) ?>"><?= e($label) ?></option>
+                                    <?php endforeach; ?>
+                                </select></label>
                                 <div><button type="submit">支払いへ進む</button></div>
                             </form>
                         <?php else: ?>
                             <a class="nxp-button" href="<?= e(Controller::url('members/login', ['return' => url('payments/plans')])) ?>">会員ログインして申し込む</a>
                         <?php endif; ?>
+                    <?php elseif ($item['kind'] === 'monthly' && $data['providers']['single']): ?>
+                        <p class="nxp-meta">この月額プランは決済の受付準備中です。</p>
                     <?php endif; ?>
                 </article>
             <?php endforeach; ?>
         </div>
 
     <?php elseif ($screen === 'account'): ?>
-        <?php if ($data['returned']): ?><p class="nxp-notice">支払いの結果は、Stripe からの確認後に購入履歴へ反映されます。</p><?php endif; ?>
+        <?php if ($data['returned']): ?><p class="nxp-notice">支払いの結果は、決済サービスからの確認後に購入履歴へ反映されます。</p><?php endif; ?>
         <div class="nxp-grid">
             <article class="nxp-panel">
                 <h2>利用可能なポイント</h2>
@@ -96,11 +105,19 @@ $status = [Controller::class, 'status'];
             <div class="nxp-panel">
                 <h2>未払い・決済中</h2>
                 <?php foreach ($data['bills'] as $bill): ?>
+                    <?php
+                    $pending = $bill['status'] === 'pending';
+                    $options = $data['providers'][$bill['kind'] === 'monthly' ? 'monthly' : 'single'];
+                    if ($pending) {
+                        $options = array_intersect_key($options, [$bill['provider'] => true]);
+                    }
+                    ?>
                     <div class="nxp-entry">
                         <h3><?= e($bill['title']) ?> <span class="nxp-meta">#<?= (int)$bill['id'] ?></span></h3>
                         <p><?= e($bill['billing_period'] ?? '') ?> <?= $yen($bill['total']) ?> · <?= e($status($bill['status'])) ?>
+                            <?= $pending ? ' · ' . e(Gateways::LABELS[$bill['provider']]) : '' ?>
                             <?= $bill['failure_at'] ? ' · 支払い失敗' : '' ?></p>
-                        <?php if (!$data['config']) { continue; } ?>
+                        <?php if ($options && (!$pending || $bill['checkout_url'] || !$bill['checkout'])): ?>
                         <form method="post" action="<?= $endpoint('checkout') ?>" class="nxp-inline">
                             <?= $csrf ?>
                             <?php if ($bill['kind'] === 'usage'): ?>
@@ -112,9 +129,25 @@ $status = [Controller::class, 'status'];
                             <?php else: ?>
                                 <input type="hidden" name="product" value="<?= (int)$bill['product_id'] ?>">
                             <?php endif; ?>
+                            <?php if ($pending): ?>
+                                <input type="hidden" name="provider" value="<?= e($bill['provider']) ?>">
+                            <?php else: ?>
+                                <label>決済方法<select name="provider">
+                                    <?php foreach ($options as $key => $label): ?>
+                                        <option value="<?= e($key) ?>"><?= e($label) ?></option>
+                                    <?php endforeach; ?>
+                                </select></label>
+                            <?php endif; ?>
                             <button type="submit"><?= $bill['status'] === 'pending' ? '決済を再開' : '支払いへ進む' ?></button>
                         </form>
-                        <?php if ($bill['status'] === 'pending' && $bill['checkout']): ?>
+                        <?php endif; ?>
+                        <?php if ($options && $pending && $bill['provider'] !== 'stripe'): ?>
+                            <form method="post" action="<?= $endpoint('confirm') ?>" class="nxp-inline nxp-secondary">
+                                <?= $csrf ?><input type="hidden" name="order" value="<?= (int)$bill['id'] ?>">
+                                <button type="submit">決済状況を確認</button>
+                            </form>
+                        <?php endif; ?>
+                        <?php if ($options && $pending && ($bill['checkout'] || $bill['provider'] === 'paypal')): ?>
                             <form method="post" action="<?= $endpoint('cancel') ?>" class="nxp-inline nxp-secondary">
                                 <?= $csrf ?><input type="hidden" name="order" value="<?= (int)$bill['id'] ?>">
                                 <button type="submit">決済を取り消す</button>
@@ -129,22 +162,28 @@ $status = [Controller::class, 'status'];
             <?php if (!$data['subscriptions']): ?><p>契約履歴はありません。</p><?php endif; ?>
             <ul class="nxp-list">
                 <?php foreach ($data['subscriptions'] as $sub): ?>
-                    <li><?= e($sub['title']) ?> · <?= e($status($sub['status'])) ?>
+                    <li><?= e($sub['title']) ?> · <?= e(Gateways::LABELS[$sub['provider']]) ?> · <?= e($status($sub['status'])) ?>
                         <?php if ($sub['current_end']): ?> · <?= $sub['cancel_at_end'] ? '終了日' : '現在の契約期間末' ?> <?= $date($sub['current_end'], 'Y-m-d') ?><?php endif; ?>
                     </li>
                 <?php endforeach; ?>
             </ul>
-            <?php if ($data['subscriptions'] && $data['has_customer'] && $data['config']): ?>
-                <form method="post" action="<?= $endpoint('portal') ?>"><?= $csrf ?><button type="submit">支払い方法・契約を管理する</button></form>
+            <?php if (in_array('stripe', array_column($data['subscriptions'], 'provider'), true) &&
+                $data['has_customer'] && isset($data['providers']['monthly']['stripe'])): ?>
+                <form method="post" action="<?= $endpoint('portal') ?>"><?= $csrf ?><button type="submit">Stripeの支払い方法・契約を管理する</button></form>
+            <?php endif; ?>
+            <?php if (in_array('paypal', array_column($data['subscriptions'], 'provider'), true)): ?>
+                <a class="nxp-button" href="<?= \NexaPressPayments\Stripe::mode() === 'test'
+                    ? 'https://www.sandbox.paypal.com/myaccount/autopay/' : 'https://www.paypal.com/myaccount/autopay/' ?>">PayPalの自動支払いを管理する</a>
             <?php endif; ?>
         </div>
         <div class="nxp-panel nxp-scroll">
             <h2>購入・支払い履歴</h2>
             <?php $listing = $data['orders']; ?>
             <?php if (!$listing['rows']): ?><p>購入履歴はありません。</p><?php endif; ?>
-            <table><thead><tr><th>購入番号・商品</th><th>支払額</th><th>状態</th><th>支払日時</th></tr></thead><tbody>
+            <table><thead><tr><th>購入番号・商品</th><th>決済方法</th><th>支払額</th><th>状態</th><th>支払日時</th></tr></thead><tbody>
             <?php foreach ($listing['rows'] as $row): ?>
                 <tr><td>#<?= (int)$row['id'] ?> <?= e($row['title']) ?> <small><?= e($row['billing_period'] ?? '') ?></small></td>
+                    <td><?= $row['status'] === 'due' ? '—' : e(Gateways::LABELS[$row['provider']]) ?></td>
                     <td><?= $row['paid_at'] ? $yen($row['paid']) : '—' ?><?= $row['refunded'] ? ' · 返金 ' . $yen($row['refunded']) : '' ?></td>
                     <td><?= e($status($row['status'])) ?><?= $row['failure_at'] && $row['status'] === 'pending' ? ' · 支払い失敗' : '' ?></td>
                     <td><?= $date($row['paid_at']) ?></td></tr>

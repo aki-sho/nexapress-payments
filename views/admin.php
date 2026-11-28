@@ -3,6 +3,7 @@
 use app\Core\Csrf;
 use NexaPressPayments\Catalog;
 use NexaPressPayments\Controller;
+use NexaPressPayments\Gateways;
 
 $dashboard = Controller::dashboard();
 $tab = $dashboard['tab'];
@@ -21,7 +22,11 @@ add_action('admin_head', [Controller::class, 'css']);
     <?php if (!$dashboard['ready']): ?>
         <p class="nxp-panel">NexaPress 会員機能 1.1.0 以降を有効にしてください。</p>
     <?php else: ?>
-        <p class="nxp-meta">決済モード <?= $dashboard['mode'] === 'live' ? '本番' : 'テスト' ?> · <?= $dashboard['configured'] ? 'Stripe 設定済み' : 'Stripe 未設定' ?></p>
+        <p class="nxp-meta">決済モード <?= $dashboard['mode'] === 'live' ? '本番' : 'テスト' ?>
+            <?php foreach (Gateways::LABELS as $key => $label): ?>
+                · <?= e($label) ?> <?= isset($dashboard['providers'][$key]) ? '設定済み' : '未設定' ?>
+            <?php endforeach; ?>
+        </p>
         <nav class="nxp-toolbar" aria-label="収益・決済管理メニュー">
             <?php foreach (Controller::TABS as $key => $label): ?>
                 <a href="<?= e(Controller::adminUrl($key)) ?>" <?= $key === $tab ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
@@ -153,15 +158,16 @@ add_action('admin_head', [Controller::class, 'css']);
             </form>
             <div class="nxp-panel nxp-scroll">
                 <h2>決済履歴</h2>
-                <table><thead><tr><th>購入番号・商品</th><th>会員</th><th>支払額</th><th>状態</th><th>支払日時</th><th>返金</th></tr></thead><tbody>
+                <table><thead><tr><th>購入番号・商品</th><th>会員</th><th>決済方法</th><th>支払額</th><th>状態</th><th>支払日時</th><th>返金・同期</th></tr></thead><tbody>
                 <?php foreach ($listing['rows'] as $row): ?>
                     <?php $remaining = (int)$row['paid'] - (int)$row['refund_reserved']; ?>
                     <tr><td>#<?= (int)$row['id'] ?> <?= e($row['title']) ?> <small><?= e($row['billing_period'] ?? '') ?></small></td>
-                        <td>#<?= (int)$row['member_id'] ?> <?= e($row['display_name'] ?? '') ?></td><td><?= $yen($row['paid']) ?></td>
+                        <td>#<?= (int)$row['member_id'] ?> <?= e($row['display_name'] ?? '') ?></td>
+                        <td><?= $row['status'] === 'due' ? '—' : e(Gateways::LABELS[$row['provider']]) ?></td><td><?= $yen($row['paid']) ?></td>
                         <td><?= e($status($row['status'])) ?><?= $row['failure_at'] && $row['status'] === 'pending' ? ' · 支払い失敗' : '' ?></td>
                         <td><?= $date($row['paid_at']) ?></td><td>
                         <?php if ($row['refunded']): ?><p><?= $yen($row['refunded']) ?> 返金済み</p><?php endif; ?>
-                        <?php if ($dashboard['configured'] && $row['intent'] && $remaining > 0): ?>
+                        <?php if (isset($dashboard['providers'][$row['provider']]) && $row['intent'] && $remaining > 0): ?>
                             <details><summary>返金を依頼</summary><form method="post" action="<?= $action('refund') ?>" class="nxp-inline">
                                 <?= $csrf ?><input type="hidden" name="order" value="<?= (int)$row['id'] ?>">
                                 <input type="hidden" name="member_filter" value="<?= $filter ?>">
@@ -169,6 +175,14 @@ add_action('admin_head', [Controller::class, 'css']);
                                 <label>返金額（円）<input type="number" name="amount" min="1" max="<?= $remaining ?>" required></label>
                                 <button type="submit">返金を送信</button>
                             </form></details>
+                        <?php endif; ?>
+                        <?php if ($row['provider'] !== 'stripe' && isset($dashboard['providers'][$row['provider']]) &&
+                            ($row['checkout'] || $row['intent']) && in_array($row['status'], ['pending', 'paid'], true)): ?>
+                            <form method="post" action="<?= $action('sync-order') ?>">
+                                <?= $csrf ?><input type="hidden" name="order" value="<?= (int)$row['id'] ?>">
+                                <input type="hidden" name="member_filter" value="<?= $filter ?>">
+                                <button type="submit">決済・返金を同期</button>
+                            </form>
                         <?php endif; ?></td></tr>
                 <?php endforeach; ?>
                 </tbody></table>
@@ -180,7 +194,7 @@ add_action('admin_head', [Controller::class, 'css']);
                 <?php foreach ($dashboard['refunds'] as $row): ?>
                     <tr><td>#<?= (int)$row['order_id'] ?> <?= e($row['title']) ?></td><td><?= $yen($row['amount']) ?></td>
                         <td><?= e($status($row['status'])) ?></td><td><?= $date($row['created_at']) ?></td>
-                        <td><?php if ($row['status'] === 'requested' && $dashboard['configured'] && $row['request_key']): ?>
+                        <td><?php if ($row['status'] === 'requested' && isset($dashboard['providers'][$row['provider']]) && $row['request_key']): ?>
                             <form action="<?= $action('refund') ?>" method="post"><?= $csrf ?>
                                 <input type="hidden" name="order" value="<?= (int)$row['order_id'] ?>">
                                 <input type="hidden" name="amount" value="<?= (int)$row['amount'] ?>">
