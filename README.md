@@ -1,0 +1,57 @@
+# NexaPress 収益・決済管理
+
+Stripe Checkout を使って、NexaPress の一般会員向けに月額プラン、単品、従量課金、回数券、期間パスを提供できます。日本円のカード決済に対応します。
+
+## インストール
+
+1. NexaPress 2.4.3 以降、64ビット版 PHP 8.0 以降と cURL、PDO MySQL を用意します。
+2. 管理画面の「拡張機能」から NexaPress 会員機能 1.1.0 以降を追加・有効化します。購入者限定の掲示板を作る場合は、配布ページのコミュニティ連携用ZIPでコミュニティ 1.1.0 以降も追加・有効化します。 [会員機能の配布ページ](https://github.com/aki-sho/nexapress-members/releases/tag/v1.1.0)
+3. 「拡張機能を追加」で「NexaPress 収益・決済管理」をインストールし、有効化します。配布ページのZIPは「ZIPファイルから追加」からもインストールできます。管理メニューの「収益・決済管理」を開き、「設定」で公開サイトのURLとポイントの条件を保存します。 [収益・決済管理の配布ページ](https://github.com/aki-sho/nexapress-payments/releases/tag/v1.0.0)
+4. NexaPress のメニューに商品一覧の `/payments/plans` を登録できます。購入・契約の `/payments/account` は会員マイページから開けます。サブディレクトリに設置した場合はそれぞれの前に設置先のパスを付けます。
+
+「拡張機能を追加」のカードでは公開カタログに登録したサムネイルを表示します。同じ画像をZIP内の `assets/thumbnail.webp` にも収録しています。
+
+## Stripe への接続
+
+サーバーの PHP プロセスへ次の環境変数を渡します。値はサイト運用者が Stripe のダッシュボードから取得します。
+
+| 変数 | 設定 |
+| --- | --- |
+| `NEXAPRESS_PAYMENTS_MODE` | テスト時は `test`、本番では `live` |
+| `NEXAPRESS_PAYMENTS_STRIPE_KEY` | 選択したモードの Stripe API シークレットキー |
+| `NEXAPRESS_PAYMENTS_WEBHOOK_SECRET` | 同じモードの Webhook エンドポイントの署名シークレット |
+
+Stripe でサイトのURLに `/payments/webhook` を付けたURLを登録し、API バージョンに `2025-01-27.acacia` を指定します。次のイベントを購読します。
+
+- `checkout.session.completed`、`checkout.session.expired`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`
+- `payment_intent.payment_failed`
+- `invoice.paid`、`invoice.payment_failed`
+- `customer.subscription.updated`、`customer.subscription.deleted`
+- `refund.created`、`refund.updated`、`refund.failed`
+- `payout.created`、`payout.updated`、`payout.paid`、`payout.failed`、`payout.canceled`
+
+Stripe カスタマーポータルで、支払い方法の変更と期間末の契約解除を有効にします。月額プランの価格改定は新規申込に適用されます。今の契約を維持する場合は既存の Stripe 価格が使われます。
+
+テストと本番では注文、顧客、閲覧権、クーポンの使用回数、ポイント残高がそれぞれ記録されます。商品一覧、購入条件、クーポンの定義と設定はサイト内で共通です。本番に切り替えるときは本番用の2種類のキーとHTTPSのURLを設定します。
+
+## 管理と会員の操作
+
+| 販売方式 | 管理者と会員の操作 |
+| --- | --- |
+| 月額会員 | Stripe が毎月更新します。各回の決済確定で次の期間の閲覧権が有効になり、解約は会員のカスタマーポータルで行えます。 |
+| 単品 | 1回の支払いで購入します。対象の投稿・固定ページ・掲示板を継続して閲覧できます。 |
+| 従量課金 | 管理者が利用日・単価に対する数量を記録し、月末を過ぎてから締めます。会員が確定した明細を「購入・契約」で支払います。 |
+| 回数券 | 回数・有効日数を指定します。管理者が受付番号で消化し、会員は残回数と期限を確認できます。 |
+| 期間パス | 決済確定から指定日数の閲覧権が有効になります。 |
+
+「購入者限定」で商品に投稿、固定ページ、掲示板カテゴリを割り当てられます。同じ対象に複数の商品を指定した場合、いずれかの有効な閲覧権で利用できます。最後の購入条件を解除した後の公開範囲は、会員・コミュニティ管理で選べます。
+
+定額・割合クーポンに有効期限、対象商品、初回購入限定、会員ごと・全体の上限を設定できます。決済額に応じた購入特典と管理者によるキャンペーン特典は、支払いで1ポイントを1円として使えます。設定によってクーポンと併用できます。月額契約でのクーポンとポイント利用は初回に適用します。日本円で0円になった買い切り商品はサイト内で確定します。有償の決済は50円以上です。
+
+管理者は「決済・返金」で支払い履歴を確認し、全額・一部返金を依頼できます。全額返金が確定すると該当注文の閲覧権を終了し、使用ポイントを元の有効期限で戻します。返金分の購入特典は残高から調整します。月額契約の次回更新はカスタマーポータルまたは Stripe で管理します。
+
+「売上・入金」では月ごとの決済額、返金額、決済手数料、Stripe 入金予定・状態、販売方式ごとの合計を確認でき、支払い明細をCSVで出力できます。決済手数料が取得待ちの場合や既存の入金を取り込む場合は「Stripe と同期」を使います。
+
+従量課金を外部のPHPサービスから記録する場合は、そのサービスで会員と商品を認証・確定してから `NexaPressPayments\Billing::record($memberId, $productId, $reference, $quantity, $timestamp)` を呼び出します。受付番号は同じ会員・商品内で重複計上を防ぐために使います。
+
+[Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create) · [Stripe Webhook](https://docs.stripe.com/webhooks) · [Stripe カスタマーポータル](https://docs.stripe.com/customer-management)

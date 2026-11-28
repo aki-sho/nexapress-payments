@@ -1,0 +1,77 @@
+.nx-payments {
+    --nxp-ink: #35263a;
+    --nxp-muted: #66556d;
+    --nxp-plum: #613866;
+    --nxp-border: #ddd3df;
+    --nxp-soft: #f6f0f7;
+    --nxp-surface: #fff;
+    color: var(--nxp-ink);
+    line-height: 1.55;
+}
+.nx-payments.nxp-public { width: min(100% - 2rem, 68rem); margin: 2rem auto 4rem; }
+.nx-payments h1 { line-height: 1.25; margin: 0 0 .85rem; }
+.nx-payments h2 { font-size: 1.14rem; margin: 0 0 .65rem; }
+.nx-payments h3 { font-size: 1rem; margin: 0; }
+.nx-payments p { margin: .4rem 0 .85rem; }
+.nx-payments a { color: var(--nxp-plum); text-underline-offset: .18em; }
+.nx-payments .nxp-toolbar { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; margin: .55rem 0 1rem; }
+.nx-payments nav a { border-radius: .4rem; padding: .4rem .7rem; }
+.nx-payments nav [aria-current="page"] { background: var(--nxp-soft); font-weight: 700; text-decoration: none; }
+.nx-payments .nxp-panel {
+    border: 1px solid var(--nxp-border);
+    background: var(--nxp-surface);
+    margin: 0 0 1rem;
+    padding: clamp(.8rem, 2vw, 1.35rem);
+    border-radius: .6rem;
+    min-width: 0;
+}
+.nx-payments .nxp-grid, .nx-payments .nxp-metrics, .nx-payments .nxp-fields { display: grid; gap: 1rem; }
+.nx-payments .nxp-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.nx-payments .nxp-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.nx-payments .nxp-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin: 0 0 1rem; }
+.nx-payments .nxp-metrics div { border: 1px solid var(--nxp-border); border-radius: .55rem; padding: .75rem 1rem; background: var(--nxp-soft); }
+.nx-payments .nxp-metrics dt, .nx-payments .nxp-meta { font-size: .87rem; color: var(--nxp-muted); }
+.nx-payments .nxp-metrics dd, .nx-payments .nxp-price { margin: .2rem 0; font-size: 1.55rem; font-weight: 700; }
+.nx-payments .nxp-price small { font-size: .92rem; color: var(--nxp-muted); }
+.nx-payments .nxp-form { display: grid; align-content: start; gap: .8rem; }
+.nx-payments .nxp-inline { display: flex; flex-wrap: wrap; gap: .55rem; align-items: flex-end; margin: .3rem 0; }
+.nx-payments label { display: grid; gap: .25rem; font-size: .9rem; font-weight: 600; }
+.nx-payments .nxp-check { display: flex; align-items: center; gap: .4rem; }
+.nx-payments input:not([type="checkbox"]), .nx-payments select, .nx-payments textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--nxp-border);
+    border-radius: .36rem;
+    background: var(--nxp-surface);
+    color: var(--nxp-ink);
+    padding: .42rem .55rem;
+    font: inherit;
+}
+.nx-payments input[type="checkbox"] { accent-color: var(--nxp-plum); }
+.nx-payments button, .nx-payments a.nxp-button {
+    display: inline-block;
+    border: 1px solid var(--nxp-plum);
+    border-radius: .4rem;
+    background: var(--nxp-plum);
+    color: #fff;
+    font: inherit;
+    font-size: .88rem;
+    font-weight: 600;
+    text-decoration: none;
+    padding: .42rem .7rem;
+    cursor: pointer;
+}
+.nx-payments .nxp-secondary button { background: var(--nxp-surface); color: var(--nxp-plum); }
+.nx-payments :focus-visible { outline: 2px solid var(--nxp-plum); outline-offset: 3px; }
+.nx-payments .nxp-scroll { overflow-x: auto; }
+.nx-payments table { border-collapse: collapse; width: 100%; margin: .35rem 0; font-size: .89rem; }
+.nx-payments th, .nx-payments td { border-bottom: 1px solid var(--nxp-border); text-align: left; vertical-align: top; padding: .5rem; }
+.nx-payments th { background: var(--nxp-soft); white-space: nowrap; }
+.nx-payments .nxp-entry + .nxp-entry { border-top: 1px solid var(--nxp-border); margin-top: 1rem; padding-top: 1rem; }
+.nx-payments .nxp-list { padding-left: 1.15rem; margin: .45rem 0 .8rem; }
+.nx-payments .nxp-list li { margin-bottom: .35rem; }
+.nx-payments .nxp-notice { background: var(--nxp-soft); border-left: .25rem solid var(--nxp-plum); border-radius: .3rem; padding: .6rem .8rem; }
+.nx-payments .nxp-error { background: #fcebed; color: #782b36; border-left-color: #922b37; }
+.nx-payments summary { cursor: pointer; }
+.nx-payments details label { margin-top: .35rem; }
