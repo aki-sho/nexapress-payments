@@ -48,7 +48,7 @@
     padding: .42rem .55rem;
     font: inherit;
 }
-.nx-payments input[type="checkbox"] { accent-color: var(--nxp-plum); }
+.nx-payments input[type="checkbox"] { width: auto; margin: 0; flex: 0 0 auto; accent-color: var(--nxp-plum); }
 .nx-payments button, .nx-payments a.nxp-button {
     display: inline-block;
     border: 1px solid var(--nxp-plum);
@@ -71,6 +71,14 @@
 .nx-payments .nxp-entry + .nxp-entry { border-top: 1px solid var(--nxp-border); margin-top: 1rem; padding-top: 1rem; }
 .nx-payments .nxp-list { padding-left: 1.15rem; margin: .45rem 0 .8rem; }
 .nx-payments .nxp-list li { margin-bottom: .35rem; }
+.nx-payments .nxp-setup > li { margin-bottom: 0; padding: .8rem 0; }
+.nx-payments .nxp-setup > li + li { border-top: 1px solid var(--nxp-border); }
+.nx-payments .nxp-setup h3 { margin-bottom: .45rem; }
+.nx-payments .nxp-copy-row { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
+.nx-payments .nxp-copy-row label { flex: 1 0 min(100%, 20rem); }
+.nx-payments #nxp-webhook-feedback:empty { margin: 0; }
+.nx-payments .nxp-setup-table th[scope="row"] { background: transparent; white-space: normal; }
+.nx-payments .nxp-setup-table code { overflow-wrap: anywhere; }
 .nx-payments .nxp-notice { background: var(--nxp-soft); border-left: .25rem solid var(--nxp-plum); border-radius: .3rem; padding: .6rem .8rem; }
 .nx-payments .nxp-error { background: #fcebed; color: #782b36; border-left-color: #922b37; }
 .nx-payments summary { cursor: pointer; }

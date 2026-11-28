@@ -6,12 +6,14 @@ Stripe Checkout を使って、NexaPress の一般会員向けに月額プラン
 
 1. NexaPress 2.4.3 以降、64ビット版 PHP 8.0 以降と cURL、PDO MySQL を用意します。
 2. 管理画面の「拡張機能」から NexaPress 会員機能 1.1.0 以降を追加・有効化します。購入者限定の掲示板を作る場合は、配布ページのコミュニティ連携用ZIPでコミュニティ 1.1.0 以降も追加・有効化します。 [会員機能の配布ページ](https://github.com/aki-sho/nexapress-members/releases/tag/v1.1.0)
-3. 「拡張機能を追加」で「NexaPress 収益・決済管理」をインストールし、有効化します。配布ページのZIPは「ZIPファイルから追加」からもインストールできます。管理メニューの「収益・決済管理」を開き、「設定」で公開サイトのURLとポイントの条件を保存します。 [収益・決済管理の配布ページ](https://github.com/aki-sho/nexapress-payments/releases/tag/v1.0.0)
+3. 「拡張機能を追加」で「NexaPress 収益・決済管理」をインストールし、有効化します。配布ページのZIPは「ZIPファイルから追加」からもインストールできます。管理メニューの「収益・決済管理」を開き、「設定」で公開サイトのURLとポイントの条件を保存します。 [収益・決済管理の配布ページ](https://github.com/aki-sho/nexapress-payments/releases/latest)
 4. NexaPress のメニューに商品一覧の `/payments/plans` を登録できます。購入・契約の `/payments/account` は会員マイページから開けます。サブディレクトリに設置した場合はそれぞれの前に設置先のパスを付けます。
 
 「拡張機能を追加」のカードでは公開カタログに登録したサムネイルを表示します。同じ画像をZIP内の `assets/thumbnail.webp` にも収録しています。
 
 ## Stripe への接続
+
+管理画面の「収益・決済管理 → 設定」にある「Stripe の接続」から、StripeダッシュボードとWebhook設定を開けます。同じ画面でWebhook URLをコピーし、接続に必要な項目の設定状況を確認できます。
 
 サーバーの PHP プロセスへ次の環境変数を渡します。値はサイト運用者が Stripe のダッシュボードから取得します。
 

@@ -3,7 +3,6 @@
 use app\Core\Csrf;
 use NexaPressPayments\Catalog;
 use NexaPressPayments\Controller;
-use NexaPressPayments\Stripe;
 
 $dashboard = Controller::dashboard();
 $tab = $dashboard['tab'];
@@ -196,22 +195,7 @@ add_action('admin_head', [Controller::class, 'css']);
         <?php elseif ($tab === 'discounts'): ?>
             <?php require __DIR__ . '/admin-discounts.php'; ?>
         <?php else: ?>
-            <?php $settings = $dashboard['settings']; ?>
-            <form class="nxp-panel nxp-form" method="post" action="<?= $action('settings') ?>">
-                <h2>接続とポイントの設定</h2><?= $csrf ?>
-                <label>決済後に戻るサイトのURL<input type="url" name="site_url" maxlength="500" placeholder="https://example.com" value="<?= e($settings['site_url']) ?>" required></label>
-                <div class="nxp-fields">
-                    <label>購入ポイント還元率（%）<input type="number" name="rate" min="0" max="100" value="<?= (int)$settings['points_rate'] ?>" required></label>
-                    <label>購入特典ポイントの有効日数<input type="number" name="days" min="1" max="36500" value="<?= (int)$settings['points_days'] ?>" required></label>
-                </div>
-                <label class="nxp-check"><input type="checkbox" name="coupon_stack" value="1" <?= $settings['coupon_stack'] ? 'checked' : '' ?>> クーポンとポイントの併用を許可する</label>
-                <div><button type="submit">保存</button></div>
-            </form>
-            <div class="nxp-panel">
-                <h2>Stripe の接続</h2>
-                <p>サーバーの環境変数 <code>NEXAPRESS_PAYMENTS_MODE</code>、<code>NEXAPRESS_PAYMENTS_STRIPE_KEY</code>、<code>NEXAPRESS_PAYMENTS_WEBHOOK_SECRET</code> を設定してください。</p>
-                <p>Webhook URL <code><?= e($settings['site_url'] ?: rtrim(url(''), '/')) ?>/payments/webhook</code> · API バージョン <code><?= e(Stripe::VERSION) ?></code></p>
-            </div>
+            <?php require __DIR__ . '/admin-settings.php'; ?>
         <?php endif; ?>
     <?php endif; ?>
 </section>

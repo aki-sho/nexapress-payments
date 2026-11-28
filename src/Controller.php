@@ -98,7 +98,7 @@ final class Controller
                     'edit' => self::id($_GET['edit'] ?? null), 'member' => $member,
                     'points' => $member > 0 ? Ledger::points($member) : null, 'moves' => $member > 0 ? Report::moves($member) : []];
             default:
-                return $data + ['settings' => Db::settings()];
+                return $data + ['settings' => Db::settings(), 'stripe_checks' => Stripe::configurationChecks()];
         }
     }
 

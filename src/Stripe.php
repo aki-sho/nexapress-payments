@@ -35,11 +35,19 @@ final class Stripe
 
     public static function configured(): bool
     {
+        return !in_array(false, self::configurationChecks(), true);
+    }
+
+    public static function configurationChecks(): array
+    {
         $site = Db::settings()['site_url'];
-        $key = (string)getenv('NEXAPRESS_PAYMENTS_STRIPE_KEY');
-        return preg_match('/\A(?:sk|rk)_' . self::mode() . '_[A-Za-z0-9_]+\z/', $key) === 1
-            && str_starts_with((string)getenv('NEXAPRESS_PAYMENTS_WEBHOOK_SECRET'), 'whsec_')
-            && function_exists('curl_init') && $site !== '' && (self::mode() !== 'live' || str_starts_with($site, 'https://'));
+        $mode = self::mode();
+        return [
+            'site_url' => $site !== '' && ($mode !== 'live' || str_starts_with($site, 'https://')),
+            'api_key' => preg_match('/\A(?:sk|rk)_' . $mode . '_[A-Za-z0-9_]+\z/', (string)getenv('NEXAPRESS_PAYMENTS_STRIPE_KEY')) === 1,
+            'webhook_secret' => str_starts_with((string)getenv('NEXAPRESS_PAYMENTS_WEBHOOK_SECRET'), 'whsec_'),
+            'curl' => function_exists('curl_init'),
+        ];
     }
 
     public static function request(string $method, string $path, array $data = [], ?string $key = null): array
