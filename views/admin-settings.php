@@ -3,7 +3,6 @@
 use NexaPressPayments\Controller;
 use NexaPressPayments\Gateways;
 use NexaPressPayments\Stripe;
-use NexaPressPayments\WalletPayments;
 
 $settings = $dashboard['settings'];
 $checks = $dashboard['stripe_checks'];
@@ -11,16 +10,10 @@ $testing = $dashboard['mode'] === 'test';
 $keyPrefix = $testing ? 'sk_test_' : 'sk_live_';
 $webhook = $settings['site_url'] === '' ? url('payments/webhook') : rtrim($settings['site_url'], '/') . '/payments/webhook';
 $environment = 'NEXAPRESS_PAYMENTS_' . strtoupper($dashboard['mode']) . '_';
-$setup = [
-    'paypay' => ['https://developer.paypay.ne.jp/dashboard/home', 'PayPay for Developersを開く',
-        ['APIキー', 'APIシークレット', '加盟店ID']],
-    'paypal' => ['https://developer.paypal.com/dashboard/applications', 'PayPalのApps & Credentialsを開く',
-        ['Client ID', 'Secret', 'Webhook ID']],
-];
 ?>
 <nav class="nxp-toolbar" aria-label="決済サービスの設定">
-    <a href="#nxp-paypay-title">PayPay の接続</a>
     <a href="#nxp-paypal-title">PayPal の接続</a>
+    <a href="#nxp-paypay-title">PayPay の接続</a>
     <a href="#nxp-stripe-title">Stripe の接続</a>
 </nav>
 <form class="nxp-panel nxp-form" method="post" action="<?= $action('settings') ?>">
@@ -41,53 +34,42 @@ $setup = [
     <div><button type="submit">保存</button></div>
 </form>
 
-<?php foreach ($setup as $provider => [$dashboardUrl, $dashboardLabel, $labels]): ?>
-    <?php $name = Gateways::LABELS[$provider]; $inputId = 'nxp-' . $provider . '-webhook'; ?>
-    <section class="nxp-panel" aria-labelledby="nxp-<?= e($provider) ?>-title">
-        <h2 id="nxp-<?= e($provider) ?>-title"><?= e($name) ?> の接続</h2>
+<?php require __DIR__ . '/admin-paypal.php'; ?>
+
+<section class="nxp-panel" aria-labelledby="nxp-paypay-title">
+        <h2 id="nxp-paypay-title">PayPay の接続</h2>
         <ol class="nxp-list nxp-setup">
             <li>
-                <h3><?= e($name) ?> の接続情報を確認する</h3>
-                <a class="nxp-button" href="<?= e($dashboardUrl) ?>" target="_blank" rel="noopener"><?= e($dashboardLabel) ?></a>
-                <?php if ($provider === 'paypay'): ?>
-                    <p>PayPay for Developersで、<?= $testing ? 'サンドボックスの' : '本番契約の' ?>APIキー・APIシークレット・加盟店IDを確認します。</p>
-                <?php else: ?>
-                    <p>「Apps &amp; Credentials」で <strong><?= $testing ? 'Sandbox' : 'Live' ?></strong> を選び、アプリを開いて Client ID と Secret を確認します。</p>
-                <?php endif; ?>
+                <h3>PayPay の接続情報を確認する</h3>
+                <a class="nxp-button" href="https://developer.paypay.ne.jp/dashboard/home" target="_blank" rel="noopener">PayPay for Developersを開く</a>
+                <p>PayPay for Developersで、<?= $testing ? 'サンドボックスの' : '本番契約の' ?>APIキー・APIシークレット・加盟店IDを確認します。</p>
             </li>
             <li>
                 <h3>決済通知を登録する</h3>
-                <?php if ($provider === 'paypay'): ?>
-                    <p><?= $testing ? 'PayPay for Developersの「Open API設定」で、Webhook URLに入力します。' :
-                        'PayPayの本番契約で、決済通知の送信先として次のURLを登録します。' ?></p>
-                <?php else: ?>
-                    <p>同じアプリの「Webhooks」から「Add Webhook」を選び、イベントとURLを登録します。保存後、登録先に表示される Webhook ID を確認します。</p>
-                    <details><summary>登録するPayPalイベント</summary>
-                        <ul><?php foreach (WalletPayments::PAYPAL_EVENTS as $event): ?><li><code><?= e($event) ?></code></li><?php endforeach; ?></ul>
-                    </details>
-                <?php endif; ?>
+                <p><?= $testing ? 'PayPay for Developersの「Open API設定」で、Webhook URLに入力します。' :
+                    'PayPayの本番契約で、決済通知の送信先として次のURLを登録します。' ?></p>
                 <div class="nxp-copy-row">
-                    <label for="<?= e($inputId) ?>"><?= e($name) ?> のWebhook URL
-                        <input id="<?= e($inputId) ?>" type="text" value="<?= e($webhook . '/' . $provider) ?>" readonly data-webhook-url>
+                    <label for="nxp-paypay-webhook">PayPay のWebhook URL
+                        <input id="nxp-paypay-webhook" type="text" value="<?= e($webhook . '/paypay') ?>" readonly data-webhook-url>
                     </label>
-                    <button type="button" data-copy-webhook="<?= e($inputId) ?>">コピー</button>
+                    <button type="button" data-copy-webhook="nxp-paypay-webhook">コピー</button>
                 </div>
-                <p id="<?= e($inputId) ?>-feedback" class="nxp-meta" role="status"></p>
+                <p id="nxp-paypay-webhook-feedback" class="nxp-meta" role="status"></p>
             </li>
             <li>
                 <h3>PHPの環境変数を設定する</h3>
                 <p><code>NEXAPRESS_PAYMENTS_MODE</code> が <code><?= e($dashboard['mode']) ?></code> のときは、次の環境変数に設定します。</p>
-                <dl><?php foreach (Gateways::VARIABLES[$provider] as $index => $variable): ?>
-                    <dt><?= e($labels[$index]) ?></dt><dd><code><?= e($environment . $variable) ?></code></dd>
+                <?php $paypayLabels = ['APIキー', 'APIシークレット', '加盟店ID']; ?>
+                <dl><?php foreach (Gateways::VARIABLES['paypay'] as $index => $variable): ?>
+                    <dt><?= e($paypayLabels[$index]) ?></dt><dd><code><?= e($environment . $variable) ?></code></dd>
                 <?php endforeach; ?></dl>
-                <p>設定後にこの画面を再読み込みし、上部に「<?= e($name) ?> 設定済み」が表示されることを確認します。</p>
+                <p>設定後にこの画面を再読み込みし、上部に「PayPay 設定済み」が表示されることを確認します。</p>
                 <?php if ($testing): ?>
-                    <p><a href="<?= e(url('payments/plans')) ?>">公開ページ</a>で会員としてログインし、決済方法に<?= e($name) ?>を選んでテストします。</p>
+                    <p><a href="<?= e(url('payments/plans')) ?>">公開ページ</a>で会員としてログインし、決済方法にPayPayを選んでテストします。</p>
                 <?php endif; ?>
             </li>
         </ol>
-    </section>
-<?php endforeach; ?>
+</section>
 
 <section class="nxp-panel" aria-labelledby="nxp-stripe-title">
     <h2 id="nxp-stripe-title">Stripe の接続</h2>
@@ -147,6 +129,13 @@ $setup = [
     if (site.value === '') {
         site.value = new URL(site.dataset.sitePath, window.location.origin).href.replace(/\/$/, '');
     }
+
+    const paypal = document.getElementById('nxp-paypal-connect');
+    paypal?.addEventListener('submit', () => {
+        const button = paypal.querySelector('button[type="submit"]');
+        button.disabled = true;
+        button.textContent = 'PayPalに接続中…';
+    });
 
     document.querySelectorAll('[data-webhook-url]').forEach(input => {
         input.value = new URL(input.value, window.location.origin).href;

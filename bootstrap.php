@@ -10,7 +10,7 @@ if (!defined('BASE_PATH') || !isset($router) || !$router instanceof Router || !I
     return;
 }
 
-foreach (['Db', 'Catalog', 'Stripe', 'Gateways', 'Ledger', 'PaypalSubscriptions', 'WalletPayments',
+foreach (['Db', 'Catalog', 'Stripe', 'Gateways', 'PaypalConnection', 'Ledger', 'PaypalSubscriptions', 'WalletPayments',
     'Payments', 'Billing', 'Report', 'Controller'] as $file) {
     require_once __DIR__ . '/src/' . $file . '.php';
 }

@@ -39,12 +39,18 @@ Stripe でサイトのURLに `/payments/webhook` を付けたURLを登録し、A
 
 Stripe カスタマーポータルで、支払い方法の変更と期間末の契約解除を有効にします。月額プランの価格改定は新規申込に適用されます。今の契約を維持する場合は既存の Stripe 価格が使われます。
 
-## PayPay・PayPal への接続
+## PayPal への接続
 
-1. 「収益・決済管理 → 設定」で「決済後に戻るサイトのURL」を保存します。Webhookを受け取る公開サイトのURLには HTTPS を使います。
-2. 同じ画面の「PayPay の接続」または「PayPal の接続」を開き、各社のダッシュボードで認証情報を確認します。表示されたWebhook URLを同じ環境・アプリに登録します。PayPal の通知イベント一覧も同じ欄に表示されます。
-3. Webサーバーで PHP に渡す環境変数を設定します。テスト用はサンドボックスの認証情報を、公開用は本番の認証情報を使用します。
-4. ページを再読み込みし「設定済み」を確認します。「商品・プラン」で作ったテスト商品を公開し、会員でログインして、商品ページの「決済方法」から選びます。
+1. 「収益・決済管理 → 設定」で「決済後に戻るサイトのURL」に公開サイトのHTTPS URLを保存します。
+2. 「PayPal の接続」から「PayPalのSandboxを開く」を押します。PayPalの「REST API apps」一覧で「Default Application」など決済に使うアプリ名をクリックし、Client IDとSecretをコピーします。 [PayPalのAPI認証情報](https://developer.paypal.com/api/rest)
+3. CMSの「PayPalのClient ID」「PayPalのSecret」に値を貼り付け、「PayPalに接続して保存」を押します。CMSがPayPalに接続し、決済通知の送信先と必要なイベントを登録します。
+4. 「サンドボックスで購入を確認する」に沿って商品を購入します。PayPal側の購入者には「Testing Tools → Sandbox Accounts」のPersonalテストアカウントを使用します。 [PayPalのテストアカウント](https://developer.paypal.com/sandbox-testing/accounts)
+
+CMSで保存する接続情報は決済モードごとに暗号化します。復元時はデータベースと暗号化に使う `storage/nexapress-paypal-key.php` を併せて復元してください。環境変数で接続する場合は、同一アプリのClient ID・Secret・Webhook IDを設定します。3つの環境変数がそろっている場合は、その設定が有効です。
+
+## PayPay への接続
+
+「収益・決済管理 → 設定 → PayPay の接続」で開発者ダッシュボードと決済通知先URLを確認し、同じ環境のAPIキー・APIシークレット・加盟店IDをPHP環境変数に設定します。テストでは開発者ダッシュボードのテストユーザーを使います。 [PayPay Web決済](https://developer.paypay.ne.jp/products/docs/webpayment)
 
 | 項目 | テスト（モード `test`） | 本番（モード `live`） |
 | --- | --- | --- |
@@ -54,8 +60,6 @@ Stripe カスタマーポータルで、支払い方法の変更と期間末の�
 | PayPal Client ID | `NEXAPRESS_PAYMENTS_TEST_PAYPAL_CLIENT_ID` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAL_CLIENT_ID` |
 | PayPal Secret | `NEXAPRESS_PAYMENTS_TEST_PAYPAL_CLIENT_SECRET` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAL_CLIENT_SECRET` |
 | PayPal Webhook ID | `NEXAPRESS_PAYMENTS_TEST_PAYPAL_WEBHOOK_ID` | `NEXAPRESS_PAYMENTS_LIVE_PAYPAL_WEBHOOK_ID` |
-
-PayPay は加盟店のWeb決済用APIを使用します。サンドボックスでは開発者ダッシュボードのテストユーザーを使用します。PayPal のサンドボックスでは REST アプリと購入用の Personal テストアカウントを使用します。[PayPay Web決済](https://developer.paypay.ne.jp/products/docs/webpayment) · [PayPal サンドボックス](https://developer.paypal.com/tools/sandbox/)
 
 テストと本番では注文、顧客、閲覧権、クーポンの使用回数、ポイント残高がそれぞれ記録されます。商品一覧、購入条件、クーポンの定義と設定はサイト内で共通です。本番に切り替えるときは本番用の2種類のキーとHTTPSのURLを設定します。
 

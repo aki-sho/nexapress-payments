@@ -74,8 +74,9 @@ final class Controller
             return $data;
         }
         Db::prepare();
-        $data['providers'] = Gateways::options('single');
+        $data['providers'] = Gateways::options('single', false);
         $data['configured'] = isset($data['providers']['stripe']);
+        $data['paypal_status'] = PaypalConnection::status();
         switch ($tab) {
             case 'sales':
                 $month = self::reportMonth();
@@ -99,7 +100,9 @@ final class Controller
                     'edit' => self::id($_GET['edit'] ?? null), 'member' => $member,
                     'points' => $member > 0 ? Ledger::points($member) : null, 'moves' => $member > 0 ? Report::moves($member) : []];
             default:
-                return $data + ['settings' => Db::settings(), 'stripe_checks' => Stripe::configurationChecks()];
+                header('Cache-Control: private, no-store');
+                return $data + ['settings' => Db::settings(), 'stripe_checks' => Stripe::configurationChecks(),
+                    'paypal_endpoint' => PaypalConnection::endpoint(), 'paypal_secure' => PaypalConnection::secureRequest()];
         }
     }
 
@@ -280,13 +283,14 @@ final class Controller
     {
         Permission::require('extensions.manage');
         Csrf::requireValid($_POST['_csrf_token'] ?? null);
+        $area = $action === 'connect-paypal' ? 'paypal' : '';
         $tab = match ($action) {
             'product' => 'products',
             'bind', 'unbind' => 'access',
             'coupon', 'campaign' => 'discounts',
             'usage', 'void-usage', 'close', 'ticket' => 'billing',
             'refund', 'sync-order' => 'orders',
-            'settings' => 'settings',
+            'settings', 'connect-paypal' => 'settings',
             default => 'sales',
         };
         try {
@@ -303,18 +307,20 @@ final class Controller
                 'sync-order' => $this->syncOrder(),
                 'campaign' => $this->campaign(),
                 'settings' => $this->settings(),
+                'connect-paypal' => $this->connectPaypal(),
                 'reconcile' => $this->reconcile(),
                 default => throw new DomainException('操作を選択してください。'),
             };
-            self::notice($message);
+            self::notice($message, false, $area);
         } catch (DomainException $error) {
-            self::notice($error->getMessage(), true);
+            self::notice($error->getMessage(), true, $area);
         } catch (Throwable $error) {
             error_log('[NexaPress Payments] Administration action failed (' . get_class($error) . ').');
-            self::notice('処理の完了を確認できませんでした。該当の記録を確認してください。', true);
+            self::notice('処理の完了を確認できませんでした。該当の記録を確認してください。', true, $area);
         }
-        self::redirect(self::adminUrl($tab, $tab === 'orders' || $tab === 'discounts'
-            ? array_filter(['member' => self::id($_POST['member_filter'] ?? null)]) : []));
+        $target = self::adminUrl($tab, $tab === 'orders' || $tab === 'discounts'
+            ? array_filter(['member' => self::id($_POST['member_filter'] ?? null)]) : []);
+        self::redirect($target . ($action === 'connect-paypal' ? '#nxp-paypal-title' : ''));
     }
 
     public function export(): void
@@ -441,6 +447,12 @@ final class Controller
         return '設定を保存しました。';
     }
 
+    private function connectPaypal(): string
+    {
+        PaypalConnection::connect(self::field('paypal_client_id'), self::field('paypal_secret'), self::field('paypal_mode'));
+        return 'PayPalに接続し、決済通知先を確認しました。';
+    }
+
     private function reconcile(): string
     {
         Payments::reconcile();
@@ -497,10 +509,10 @@ final class Controller
         exit;
     }
 
-    private static function notice(?string $value = null, bool $failed = false): ?array
+    private static function notice(?string $value = null, bool $failed = false, string $area = ''): ?array
     {
         if ($value !== null) {
-            $_SESSION['nxp_notice'] = ['message' => $value, 'error' => $failed];
+            $_SESSION['nxp_notice'] = ['message' => $value, 'error' => $failed, 'area' => $area];
             return null;
         }
         $notice = $_SESSION['nxp_notice'] ?? null;

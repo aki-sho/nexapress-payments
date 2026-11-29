@@ -24,7 +24,7 @@ final class Gateways
     ];
 
     private static $fixture = null;
-    private static ?string $paypalToken = null;
+    private static array $paypalTokens = [];
 
     public static function useFixtureTransport(callable $transport): void
     {
@@ -34,10 +34,11 @@ final class Gateways
         self::$fixture = $transport;
     }
 
-    public static function options(string $kind): array
+    public static function options(string $kind, bool $forCheckout = true): array
     {
         return array_filter(self::LABELS, static fn(string $provider): bool =>
-            self::supports($provider, $kind) && self::configured($provider), ARRAY_FILTER_USE_KEY);
+            self::supports($provider, $kind) && self::configured($provider) &&
+            (!$forCheckout || $provider !== 'paypal' || PaypalConnection::checkoutReady()), ARRAY_FILTER_USE_KEY);
     }
 
     public static function supports(string $provider, string $kind): bool
@@ -54,6 +55,9 @@ final class Gateways
         if (!isset(self::VARIABLES[$provider]) || !function_exists('curl_init') ||
             $site === '' || (Stripe::mode() === 'live' && !str_starts_with($site, 'https://'))) {
             return false;
+        }
+        if ($provider === 'paypal') {
+            return PaypalConnection::credentials() !== null;
         }
         foreach (self::VARIABLES[$provider] as $name) {
             if (!self::setting($name)) {
@@ -72,21 +76,30 @@ final class Gateways
     public static function paypal(string $method, string $path, array|string|null $data = null, ?string $key = null): array
     {
         self::requireConfigured('paypal');
+        return self::paypalRequest(PaypalConnection::credentials(), $method, $path, $data, $key);
+    }
+
+    public static function paypalRequest(array $credentials, string $method, string $path, array|string|null $data = null,
+        ?string $key = null): array
+    {
         if (self::$fixture !== null) {
-            return (self::$fixture)('paypal', $method, $path, is_string($data) ? json_decode($data, true, 128, JSON_THROW_ON_ERROR) : $data, $key);
+            return (self::$fixture)('paypal', $method, $path,
+                is_string($data) ? json_decode($data, true, 128, JSON_THROW_ON_ERROR) : $data, $key, $credentials);
         }
         $base = Stripe::mode() === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
-        if (self::$paypalToken === null) {
-            $basic = base64_encode(self::setting('PAYPAL_CLIENT_ID') . ':' . self::setting('PAYPAL_CLIENT_SECRET'));
+        $basic = base64_encode($credentials['client_id'] . ':' . $credentials['secret']);
+        $cacheKey = hash('sha256', $base . ':' . $basic);
+        if (!isset(self::$paypalTokens[$cacheKey])) {
             $token = self::http($base . '/v1/oauth2/token', 'POST',
                 ['Authorization: Basic ' . $basic, 'Content-Type: application/x-www-form-urlencoded'], 'grant_type=client_credentials', 15);
             $value = $token['access_token'] ?? '';
             if (!is_string($value) || !preg_match('/\A[A-Za-z0-9_.+=\/~-]{1,4096}\z/', $value)) {
                 throw new RuntimeException('PayPal did not issue an access token.');
             }
-            self::$paypalToken = $value;
+            self::$paypalTokens[$cacheKey] = $value;
         }
-        $headers = ['Authorization: Bearer ' . self::$paypalToken, 'Content-Type: application/json', 'Prefer: return=representation'];
+        $headers = ['Authorization: Bearer ' . self::$paypalTokens[$cacheKey], 'Content-Type: application/json',
+            'Prefer: return=representation'];
         if ($key !== null) {
             $headers[] = 'PayPal-Request-Id: ' . $key;
         }
@@ -95,7 +108,7 @@ final class Gateways
 
     public static function verifyPaypal(string $body, array $headers): void
     {
-        $payload = ['webhook_id' => self::setting('PAYPAL_WEBHOOK_ID')];
+        $payload = ['webhook_id' => PaypalConnection::credentials()['webhook_id'] ?? ''];
         foreach (['auth_algo', 'cert_url', 'transmission_id', 'transmission_sig', 'transmission_time'] as $field) {
             $value = $headers['HTTP_PAYPAL_' . strtoupper($field)] ?? null;
             if (!is_string($value) || strlen($value) > 2048 || !preg_match('/\A[\x21-\x7e]+\z/', $value)) {
@@ -223,7 +236,7 @@ final class Gateways
         $response = is_string($body) && $body !== '' ? json_decode($body, true, 128) : null;
         if ($status < 200 || $status >= 300 || !is_string($body)) {
             throw new GatewayError($status, (string)($response['resultInfo']['code'] ?? $response['details'][0]['issue']
-                ?? $response['name'] ?? ''));
+                ?? $response['name'] ?? $response['error'] ?? ''));
         }
         if (!is_array($response) && $body !== '') {
             throw new GatewayError($status);

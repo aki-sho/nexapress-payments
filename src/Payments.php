@@ -37,6 +37,9 @@ final class Payments
         if (!Gateways::configured($provider)) {
             throw new DomainException('この決済方法を利用するにはサイト管理者の接続設定が必要です。');
         }
+        if ($provider === 'paypal' && !PaypalConnection::checkoutReady()) {
+            throw new DomainException('PayPalで新たに申し込むにはサイト管理者による接続の再確認が必要です。');
+        }
         $order = Ledger::reserve($member, $product, $bill, $coupon, $points, $provider);
         if ($provider !== 'stripe') {
             return WalletPayments::start($order);

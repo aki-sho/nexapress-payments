@@ -63,6 +63,8 @@
     cursor: pointer;
 }
 .nx-payments .nxp-secondary button { background: var(--nxp-surface); color: var(--nxp-plum); }
+.nx-payments button:disabled { cursor: wait; opacity: .7; }
+.nx-payments #nxp-paypal-connect { max-width: 44rem; }
 .nx-payments :focus-visible { outline: 2px solid var(--nxp-plum); outline-offset: 3px; }
 .nx-payments .nxp-scroll { overflow-x: auto; }
 .nx-payments table { border-collapse: collapse; width: 100%; margin: .35rem 0; font-size: .89rem; }

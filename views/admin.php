@@ -18,13 +18,14 @@ add_action('admin_head', [Controller::class, 'css']);
 ?>
 <section class="nx-payments">
     <h1>収益・決済管理</h1>
-    <?php require __DIR__ . '/notice.php'; ?>
+    <?php if (($notice['area'] ?? '') !== 'paypal' || $tab !== 'settings'): ?><?php require __DIR__ . '/notice.php'; ?><?php endif; ?>
     <?php if (!$dashboard['ready']): ?>
         <p class="nxp-panel">NexaPress 会員機能 1.1.0 以降を有効にしてください。</p>
     <?php else: ?>
         <p class="nxp-meta">決済モード <?= $dashboard['mode'] === 'live' ? '本番' : 'テスト' ?>
             <?php foreach (Gateways::LABELS as $key => $label): ?>
-                · <?= e($label) ?> <?= isset($dashboard['providers'][$key]) ? '設定済み' : '未設定' ?>
+                · <?= e($label) ?> <?= $key === 'paypal' && $dashboard['paypal_status'] === 'changed' ?
+                    '再接続が必要' : (isset($dashboard['providers'][$key]) ? '設定済み' : '未設定') ?>
             <?php endforeach; ?>
         </p>
         <nav class="nxp-toolbar" aria-label="収益・決済管理メニュー">
